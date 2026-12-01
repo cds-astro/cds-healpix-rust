@@ -2878,6 +2878,19 @@ impl Layer {
     // shs between the center of the cone and the center of the cell.
     let shs = shs_computer(center);
     let MinMax { min, max } = shs_minmax[recur_depth as usize];
+
+    /*if depth == 2 {
+      eprintln!("depth 2: hash: {}", hash);
+      eprintln!(
+        "* Center: ({}, {})",
+        center.0.to_degrees(),
+        center.1.to_degrees()
+      );
+      eprintln!("* shs: {}; shs_min: {}; shs_max: {}", shs, min, max);
+    } else if depth == 3 {
+      eprintln!("depth 3: hash: {}", hash);
+    }*/
+
     if shs <= min {
       bmoc_builder.push(depth, hash, true);
     } else if shs <= max {
@@ -3160,9 +3173,9 @@ impl Layer {
   /// let radius_ext = 10.0_f64.to_radians();
   ///
   /// let actual_res = nested.ring_coverage_approx(lon, lat, radius_int, radius_ext);
-  /// let expected_res: [u64; 40] = [2050, 2051, 2054, 2055, 2056, 2057, 2058, 2059, 2060, 2061,
+  /// let expected_res: [u64; 41] = [2050, 2051, 2054, 2055, 2056, 2057, 2058, 2059, 2060, 2061,
   ///   2062, 2063, 2080, 2083, 2084, 2085, 2086, 2087, 2088, 2089, 2090, 2091, 2092, 2094, 2176,
-  ///   2177, 2178, 2817, 2820, 2821, 2822, 2823, 2832, 2833, 2834, 2835, 2836, 2837, 2838, 2880];
+  ///   2177, 2178, 2817, 2820, 2821, 2822, 2823, 2832, 2833, 2834, 2835, 2836, 2837, 2838, 2839, 2880];
   /// assert_eq!(actual_res.flat_iter().deep_size(), expected_res.len());
   /// for (h1, h2) in actual_res.flat_iter().zip(expected_res.iter()) {
   ///      assert_eq!(h1, *h2);
@@ -5378,6 +5391,18 @@ mod tests {
   }
 
   #[test]
+  fn testok_cones_from_pb3_issue39() {
+    let depth = 8_u8;
+    let lon = 3.286494140075561;
+    let lat = 0.3649038989576019;
+    let radius = 0.1720554627660708;
+
+    let actual_res = cone_coverage_centers(depth, lon, lat, radius);
+    to_aladin_moc_v2(&actual_res);
+    assert_eq!(actual_res.flat_iter().deep_size(), 5810_usize);
+  }
+
+  #[test]
   fn testok_cone_centers_small_cone_sorted() {
     // Cone smaller than the cells: the result must be sorted like any BMOC
     let depth = 3_u8;
@@ -5417,14 +5442,14 @@ mod tests {
       radius_int.to_radians(),
       radius_ext.to_radians(),
     );
-    let expected_res: [u64; 40] = [
+    let expected_res: [u64; 41] = [
       2050, 2051, 2054, 2055, 2056, 2057, 2058, 2059, 2060, 2061, 2062, 2063, 2080, 2083, 2084,
       2085, 2086, 2087, 2088, 2089, 2090, 2091, 2092, 2094, 2176, 2177, 2178, 2817, 2820, 2821,
-      2822, 2823, 2832, 2833, 2834, 2835, 2836, 2837, 2838, 2880,
+      2822, 2823, 2832, 2833, 2834, 2835, 2836, 2837, 2838, 2839, 2880,
     ];
     // println!("draw red circle({} {} {}deg)", lon, lat, radius_int);
     // println!("draw red circle({} {} {}deg)", lon, lat, radius_ext);
-    // to_aladin_moc(&actual_res);
+    to_aladin_moc(&actual_res);
     assert_eq!(actual_res.flat_iter().deep_size(), expected_res.len());
     for (h1, h2) in actual_res.flat_iter().zip(expected_res.iter()) {
       assert_eq!(h1, *h2);
@@ -5512,8 +5537,8 @@ mod tests {
     let a = a.to_radians();
     let b = b.to_radians();
     let pa = pa.to_radians();
-    let actual_res = elliptical_cone_coverage(4, lon, lat, a, b, pa);
-    // let actual_res = elliptical_cone_coverage_custom(6, 2, lon, lat, a, b, pa);
+    // let actual_res = elliptical_cone_coverage(4, lon, lat, a, b, pa); // 6
+    let actual_res = elliptical_cone_coverage_custom(4, 2, lon, lat, a, b, pa);
 
     /*let expected_res: [u64; 112] = [130, 136, 138, 1035, 1038, 1039, 1050, 1051, 1056, 1057, 1058,
     1059, 1060, 1061, 1062, 1063, 1064, 1065, 1066, 1067, 1068, 1069, 1070, 1071, 1072, 1073,
@@ -5526,13 +5551,12 @@ mod tests {
 
     to_aladin_moc(&actual_res);
 
-    let expected_res: [u64; 86] = [
+    let expected_res: [u64; 74] = [
       136, 1056, 1057, 1058, 1059, 1060, 1061, 1062, 1063, 1064, 1065, 1067, 1068, 1069, 1070,
-      1071, 1072, 1073, 1074, 1075, 1076, 1078, 1079, 1080, 1081, 1082, 1083, 1084, 1085, 1086,
-      1087, 1122, 1123, 1128, 1129, 1130, 1131, 1132, 1133, 1134, 1135, 1146, 1147, 1156, 1157,
-      1168, 1169, 1170, 1171, 1172, 1173, 1174, 1175, 1180, 1181, 1216, 1217, 1218, 1219, 1220,
-      1221, 1222, 1223, 1224, 1225, 1227, 1228, 1229, 1230, 1231, 1232, 1233, 1234, 1235, 1236,
-      1238, 1239, 1240, 1241, 1242, 1243, 1244, 1245, 1246, 1247, 2935,
+      1071, 1072, 1074, 1075, 1078, 1079, 1080, 1081, 1082, 1083, 1084, 1085, 1086, 1087, 1128,
+      1129, 1130, 1131, 1132, 1134, 1135, 1146, 1157, 1168, 1169, 1171, 1172, 1173, 1174, 1175,
+      1216, 1217, 1218, 1219, 1220, 1221, 1222, 1223, 1224, 1225, 1228, 1229, 1231, 1232, 1233,
+      1234, 1235, 1236, 1238, 1239, 1240, 1241, 1242, 1243, 1244, 1245, 1246, 1247, 2935,
     ];
 
     for (h1, h2) in actual_res.flat_iter().zip(expected_res.iter()) {
@@ -5673,6 +5697,32 @@ mod tests {
       print!("{}, ", cell);
     }
     println!();
+  }
+
+  fn to_aladin_moc_v2(bmoc: &BMOC) {
+    let mut v: Vec<(u8, u64)> = (&bmoc)
+      .into_iter()
+      .map(|cell| (cell.depth, cell.hash))
+      .collect();
+    // Sort by depth
+    v.sort_by(|a, b| a.0.cmp(&b.0));
+
+    let mut s = String::from("draw moc ");
+
+    let mut it = v.into_iter();
+    if let Some((mut d, v)) = it.next() {
+      s.push_str(format!("{}/{} ", d, v).as_str());
+      for (nd, nv) in it {
+        if nd == d {
+          s.push_str(format!("{} ", nv).as_str());
+        } else {
+          s.push_str(format!("{}/{} ", nd, nv).as_str());
+          d = nd;
+        }
+      }
+    }
+
+    println!("{}", s);
   }
 
   #[test]

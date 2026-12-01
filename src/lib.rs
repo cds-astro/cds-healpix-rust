@@ -1,5 +1,5 @@
-//! Implementation of the HEALPix framework.  
-//! See papers:  
+//! Implementation of the HEALPix framework.
+//! See papers:
 //! * Gorsky2005: "HEALPix: A Framework for High-Resolution Discretization and Fast Analysis of Data
 //!   Distributed on the Sphere", Górski, K. M. et al., 2005; 2005ApJ...622..759G.
 //! * Calabretta2004: "Mapping on the HEALPix grid", Calabretta, M. R., 2004; 2004astro.ph.12607C
@@ -107,11 +107,11 @@ pub const F64_BUT_SIGN_BIT_MASK: u64 = 0x7FFFFFFFFFFFFFFF;
 /// For each HEALPix depth, stores the smallest distance from an edge of a cell to the opposite
 /// edge of the same cell. If the radius of a cone is smaller than this distance, we know that
 /// it will overlap maximum 9 pixels (the pixel containing the center of the cone plus
-/// the 8 neighbours).  
+/// the 8 neighbours).
 /// In practice, this distance if the distance between the point of coordinate
 /// (0, TRANSITION_LATITUDE) and it nearest point on the Northeast edge of the
-/// cell of base hash 0 and coordinates in the base hash (x=0, y=nside-1).  
-/// IMPORTANT REMARK:  
+/// cell of base hash 0 and coordinates in the base hash (x=0, y=nside-1).
+/// IMPORTANT REMARK:
 /// - this value is larger than the smallest center to vertex distance
 /// - this value x2 is larger than the smallest diagonal (NS or EW)
 /// - this value x2 is larger than the smallest edge
@@ -210,6 +210,7 @@ struct ConstantsC2V {
   intercept_eqr: f64,
   coeff_x2_eqr: f64,
   coeff_cst_eqr: f64,
+  largest_center_to_vertex_dist: f64,
 }
 
 impl ConstantsC2V {
@@ -230,7 +231,7 @@ impl ConstantsC2V {
     // - linear approx
     let slope_npc: f64 = (d_max_npc - d_min_npc) / (FRAC_PI_4 * one_min_dist_cw); // a = (yB - yA) / (xB - xA); with xA = 0
     let intercept_npc: f64 = d_min_npc; // b = yA - a * xA          ; with xA = 0
-                                        // EQR TOP, see comment of function largest_c2v_dist_in_eqr_top()
+    // EQR TOP, see comment of function largest_c2v_dist_in_eqr_top()
     let d_min_eqr_top = PI_OVER_FOUR * dist_cw * COS_LAT_OF_SQUARE_CELL; // pi/4 * 1/nside * cos(LAT_OF_SQUARE_CELL)
     let d_max_eqr_top = TRANSITION_LATITUDE - f64::asin(one_min_dist_cw * TRANSITION_Z);
     //debug_assert!((d_min_npc - d_max_eqr_top).abs() < 1e-5, "depth: {}, 1: {}; 2: {}", depth, d_min_npc.to_degrees() * 3600.0, d_max_eqr_top.to_degrees() * 3600.0);
@@ -238,7 +239,7 @@ impl ConstantsC2V {
     let slope_eqr: f64 =
       (d_max_eqr_top - d_min_eqr_top) / (TRANSITION_LATITUDE - LAT_OF_SQUARE_CELL); // a = (yB - yA) / (xB - xA)
     let intercept_eqr: f64 = d_min_eqr_top - slope_eqr * LAT_OF_SQUARE_CELL; // b = yA - a * xA
-                                                                             // EQR BOTTOM,  see comment of function largest_c2v_dist_in_eqr_bottom()
+    // EQR BOTTOM,  see comment of function largest_c2v_dist_in_eqr_bottom()
     let d_max = PI_OVER_FOUR * dist_cw;
     let coeff_cst_eqr: f64 = d_max;
     let coeff_x2_eqr: f64 = (d_min_eqr_top - d_max) / pow2(LAT_OF_SQUARE_CELL);
@@ -250,6 +251,7 @@ impl ConstantsC2V {
       intercept_eqr,
       coeff_x2_eqr,
       coeff_cst_eqr,
+      largest_center_to_vertex_dist: linear_approx(PI_OVER_FOUR, slope_npc, intercept_npc),
     }
   }
 }
@@ -325,6 +327,13 @@ impl Customf64 for f64 {
   }
 }
 
+/// Returns the absolute largest distance from the center of a cell to its furthest vertex.
+/// It corresponds to the cells of longitude n * 45 and latitude = Transition latitude
+/// (the cell having 7 neighbours instead o f 8).
+pub fn largest_allsky_center_to_vertex_distance(depth: u8) -> f64 {
+  get_or_create(depth).largest_center_to_vertex_dist
+}
+
 /// Returns an upper limit on the distance between a cell center around the given position
 /// and its furthest vertex.
 /// # Params
@@ -363,12 +372,15 @@ pub fn largest_center_to_vertex_distance(depth: u8, lon: f64, lat: f64) -> f64 {
 /// - `lon` the longitude of the point on the unit-sphere, in radians
 /// - `lat` the latitude of the point on the unit-sphere, in radians
 /// - `radius` the radius of the cone, in radians
-///
+/// # Warning
+/// In addition to the input radius, we add the largest center-to-vertex distance at the given depth.
+/// The reason is that for computing cone intersection, the center of a given cell may be ocated, in the worst case
+/// at the radius + largest center-to-vertex distance.
 pub fn largest_center_to_vertex_distance_with_radius(
   depth: u8,
   lon: f64,
   lat: f64,
-  radius: f64,
+  mut radius: f64,
 ) -> f64 {
   // Specific case for depth 0
   if depth == 0 {
@@ -376,6 +388,7 @@ pub fn largest_center_to_vertex_distance_with_radius(
   }
   // Regular case
   let csts = get_or_create(depth);
+  radius += csts.largest_center_to_vertex_dist;
   let lat_abs = lat.abs();
   let lat_max = lat_abs + radius;
   let lat_min = (lat_abs - radius).max(0.0);
@@ -411,34 +424,37 @@ pub fn largest_center_to_vertex_distances_with_radius(
     vec.push(FRAC_PI_2 - TRANSITION_LATITUDE);
     from_depth = 1_u8;
   }
+  let csts = get_or_create(from_depth);
+  let r = radius + csts.largest_center_to_vertex_dist;
   // Regular case
   let lat_abs = lat.abs();
-  let lat_max = lat_abs + radius;
-  let lat_min = lat_abs - radius;
+  let lat_max = lat_abs + r;
+  let lat_min = lat_abs - r;
   if lat_max >= TRANSITION_LATITUDE {
     let mut lon = (FRAC_PI_4 - (lon % FRAC_PI_2)).abs();
-    lon = f64::min(lon + radius, FRAC_PI_4);
     for depth in from_depth..to_depth {
       let csts = get_or_create(depth);
+      lon = f64::min(lon + radius + csts.largest_center_to_vertex_dist, FRAC_PI_4);
       vec.push(linear_approx(lon, csts.slope_npc, csts.intercept_npc));
     }
   } else if lat_min >= LAT_OF_SQUARE_CELL {
     for depth in from_depth..to_depth {
-      vec.push(largest_c2v_dist_in_eqr_top(lat_max, get_or_create(depth)));
+      let csts = get_or_create(depth);
+      let val_max = lat_abs + radius + csts.largest_center_to_vertex_dist;
+      vec.push(largest_c2v_dist_in_eqr_top(val_max, csts));
     }
   } else if lat_max <= LAT_OF_SQUARE_CELL {
-    let val_min = f64::max(lat_min, 0_f64);
-    for depth in from_depth..to_depth {
-      vec.push(largest_c2v_dist_in_eqr_bottom(
-        val_min,
-        get_or_create(depth),
-      ));
-    }
-  } else {
-    let val_max = f64::min(lat_max, TRANSITION_LATITUDE);
-    let val_min = f64::max(lat_min, 0_f64);
     for depth in from_depth..to_depth {
       let csts = get_or_create(depth);
+      let val_min = f64::max(lat_abs - radius - csts.largest_center_to_vertex_dist, 0_f64);
+      vec.push(largest_c2v_dist_in_eqr_bottom(val_min, csts));
+    }
+  } else {
+    for depth in from_depth..to_depth {
+      let csts = get_or_create(depth);
+      let r = csts.largest_center_to_vertex_dist;
+      let val_max = f64::min(lat_abs + radius + r, TRANSITION_LATITUDE);
+      let val_min = f64::max(lat_abs - radius - r, 0_f64);
       vec.push(f64::max(
         largest_c2v_dist_in_eqr_top(val_max, csts),
         largest_c2v_dist_in_eqr_bottom(val_min, csts),
@@ -1139,11 +1155,7 @@ pub const fn base_cell_from_proj_coo(x: f64, y: f64) -> u8 {
 /// this method to the returned `x` value.
 #[inline]
 pub(crate) const fn ensures_x_is_positive(x: f64) -> f64 {
-  if x < 0.0 {
-    x + 8.0
-  } else {
-    x
-  }
+  if x < 0.0 { x + 8.0 } else { x }
 }
 
 /// Unproject the given HEALPix projected points.
