@@ -393,7 +393,8 @@ pub fn largest_center_to_vertex_distance_with_radius(
   let lat_max = lat_abs + radius;
   let lat_min = (lat_abs - radius).max(0.0);
   if lat_max >= TRANSITION_LATITUDE {
-    largest_c2v_dist_in_npc_with_radius(lon, radius, csts)
+    let dlon = largest_lon_diff(lat_abs, lat_abs.cos(), radius);
+    largest_c2v_dist_in_npc_with_radius(lon, dlon, csts)
   } else if lat_min >= LAT_OF_SQUARE_CELL {
     largest_c2v_dist_in_eqr_top(lat_max, csts)
   } else if lat_max <= LAT_OF_SQUARE_CELL {
@@ -431,10 +432,12 @@ pub fn largest_center_to_vertex_distances_with_radius(
   let lat_max = lat_abs + r;
   let lat_min = lat_abs - r;
   if lat_max >= TRANSITION_LATITUDE {
-    let mut lon = (FRAC_PI_4 - (lon % FRAC_PI_2)).abs();
+    let lon = (FRAC_PI_4 - (lon % FRAC_PI_2)).abs();
+    let cos_lat = lat_abs.cos();
     for depth in from_depth..to_depth {
       let csts = get_or_create(depth);
-      lon = f64::min(lon + radius + csts.largest_center_to_vertex_dist, FRAC_PI_4);
+      let r = radius + csts.largest_center_to_vertex_dist;
+      let lon = f64::min(lon + largest_lon_diff(lat_abs, cos_lat, r), FRAC_PI_4);
       vec.push(linear_approx(lon, csts.slope_npc, csts.intercept_npc));
     }
   } else if lat_min >= LAT_OF_SQUARE_CELL {
@@ -462,6 +465,19 @@ pub fn largest_center_to_vertex_distances_with_radius(
     }
   }
   vec.into_boxed_slice()
+}
+
+/// Returns an upper limit on the longitude difference between a point at latitude `lat_abs`
+/// (`cos_lat` being its cosine) and any point at an angular distance smaller than `radius` from
+/// it: near a pole, a disc spans more longitude than its radius, and all longitudes if it contains
+/// the pole.
+#[inline]
+fn largest_lon_diff(lat_abs: f64, cos_lat: f64, radius: f64) -> f64 {
+  if lat_abs + radius >= FRAC_PI_2 {
+    PI
+  } else {
+    (radius.sin() / cos_lat).min(1.0).asin()
+  }
 }
 
 /// Returns an upper limit on distances between the center of a cell and its furthest vertex.

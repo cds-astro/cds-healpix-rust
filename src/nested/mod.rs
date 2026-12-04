@@ -5403,6 +5403,40 @@ mod tests {
   }
 
   #[test]
+  fn testok_cone_containing_the_pole() {
+    // The cone contains the north pole, so its cells have all longitudes. The centres of the
+    // cells 4189183 and 12572671 are inside (at 0.998 and 0.996 times the radius), and in the
+    // ring from radius / 2 to radius.
+    let depth = 11_u8;
+    let lon = 5.496517722303678;
+    let lat = 1.5453257872244806;
+    let radius = 0.02770387535523332;
+
+    let centers: Vec<u64> = cone_coverage_centers(depth, lon, lat, radius)
+      .flat_iter()
+      .collect();
+    let approx: Vec<u64> = cone_coverage_approx(depth, lon, lat, radius)
+      .flat_iter()
+      .collect();
+    let ring: Vec<u64> = ring_coverage_approx(depth, lon, lat, radius / 2.0, radius)
+      .flat_iter()
+      .collect();
+    let ellipse: Vec<u64> = elliptical_cone_coverage(depth, lon, lat, radius, radius, 0.0)
+      .flat_iter()
+      .collect();
+    assert_eq!(centers.len(), 9654);
+    for h in [4189183_u64, 12572671] {
+      let (l, b) = center(depth, h);
+      let shs = squared_half_segment(l - lon, b - lat, b.cos(), lat.cos());
+      assert!(shs < to_squared_half_segment(radius));
+      assert!(centers.binary_search(&h).is_ok());
+      assert!(approx.binary_search(&h).is_ok());
+      assert!(ring.binary_search(&h).is_ok());
+      assert!(ellipse.binary_search(&h).is_ok());
+    }
+  }
+
+  #[test]
   fn testok_cone_centers_small_cone_sorted() {
     // Cone smaller than the cells: the result must be sorted like any BMOC
     let depth = 3_u8;
