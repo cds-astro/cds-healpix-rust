@@ -22,7 +22,6 @@ Released 2026-03-09.
 * Bump cdsheapix version to 0.9.1
 
 
-
 ## 0.1.2
 
 Released 2019-05-10.

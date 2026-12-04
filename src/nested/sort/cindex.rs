@@ -17,7 +17,7 @@
 use std::{
   array::TryFromSliceError,
   cmp::Ordering,
-  collections::{btree_map, BTreeMap},
+  collections::{BTreeMap, btree_map},
   convert::{TryFrom, TryInto},
   fmt::Display,
   fs::File,
@@ -29,7 +29,7 @@ use std::{
   path::Path,
   ptr::slice_from_raw_parts,
   slice::Iter,
-  slice::{from_raw_parts, Chunks, ChunksMut},
+  slice::{Chunks, ChunksMut, from_raw_parts},
   str,
   time::SystemTime,
 };
@@ -42,6 +42,7 @@ use num_traits::{FromBytes, ToBytes, Zero};
 use crate::{
   depth_from_n_hash_unsafe, n_hash,
   nested::map::{
+    HHash,
     fits::{
       error::FitsError,
       read::{
@@ -54,7 +55,6 @@ use crate::{
       },
     },
     skymap::SkyMap,
-    HHash,
   },
 };
 
@@ -555,9 +555,11 @@ fn append_optional_card(
     );
   }
   if let Some(indexed_file_mdr5) = indexed_file_md5 {
-    write_str_keyword_record(it.next().unwrap(), b"IDXF_MD5", unsafe {
-      str::from_utf8_unchecked(&indexed_file_mdr5)
-    });
+    write_str_keyword_record(
+      it.next().unwrap(),
+      b"IDXF_MD5",
+      &String::from_utf8_lossy(&indexed_file_mdr5),
+    );
   }
   if let Some(indexed_file_last_modif_date) = indexed_file_last_modif_date {
     write_str_keyword_record(
@@ -974,7 +976,7 @@ impl FITSCIndex {
         b"IDXF_MD5" => get_str_val_no_quote(kw_record)
           .map(|v| indexed_file_md5 = Some(String::from_utf8_lossy(v).to_string())),
         b"IDXF_LMD" => get_str_val_no_quote(kw_record).map(|v| {
-          indexed_file_last_modif_date = unsafe { str::from_utf8_unchecked(v) }
+          indexed_file_last_modif_date = String::from_utf8_lossy(&v)
             .parse::<DateTime<Utc>>()
             .ok()
             .map(|dt| dt.into())
@@ -984,7 +986,7 @@ impl FITSCIndex {
         b"IDXC_LAT" => get_str_val_no_quote(kw_record)
           .map(|v| indexed_colname_lat = Some(String::from_utf8_lossy(v).to_string())),
         b"DATE    " => get_str_val_no_quote(kw_record).map(|v| {
-          date = unsafe { str::from_utf8_unchecked(v) }
+          date = String::from_utf8_lossy(&v)
             .parse::<DateTime<Utc>>()
             .ok()
             .map(|dt| dt.into())
@@ -995,9 +997,7 @@ impl FITSCIndex {
           break;
         }
         _ => {
-          debug!("Ignored FITS card: {}", unsafe {
-            str::from_utf8_unchecked(kw_record)
-          });
+          debug!("Ignored FITS card: {}", String::from_utf8_lossy(&kw_record));
           continue;
         }
       }?;

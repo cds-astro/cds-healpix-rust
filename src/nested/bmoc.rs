@@ -5,17 +5,16 @@
 //! It is probably simpler and faster to work on ranges (but we have to handle the flag).
 
 use std::{
-  cmp::{max, Ordering},
+  cmp::{Ordering, max},
   fs::File,
   io::{BufRead, BufReader, Error as IoError, Write},
   path::Path,
   slice::Iter,
-  str,
   time::SystemTime,
   vec::IntoIter,
 };
 
-use base64::{engine::general_purpose::STANDARD, DecodeError, Engine};
+use base64::{DecodeError, Engine, engine::general_purpose::STANDARD};
 use byteorder::{LittleEndian, ReadBytesExt, WriteBytesExt};
 use chrono::{DateTime, SecondsFormat, Utc};
 use log::debug;
@@ -403,7 +402,7 @@ impl BMOCBuilderFixedDepth {
     // Look for the maximum number of cells that could be merged if the hash is the first of a cell
     let dd = ((h.trailing_zeros() >> 1) as u8).min(self.depth); // low_res_cell_depth = self.depth - delta_depth
     let n = 1_usize << (dd << 1); // number of depth self.depth cells in the low_res_cell = (2^dd)^2 = 2^(2*dd)
-                                  // Look for a sequence
+    // Look for a sequence
     let n = n.min(entries.len());
     /*for i in 1..n {
       h += 1;
@@ -1134,7 +1133,7 @@ impl BMOC {
   }
 
   /// Returns an iterator iterating over all cells at the BMOC maximum depth
-  /// (the iteration is made in the natural cell order).  
+  /// (the iteration is made in the natural cell order).
   /// Contrary to [flat_iter](fn.flat_iter.html), the full cell information (the raw BMOC value
   /// it belongs to, its flag) is kept.
   pub fn flat_iter_cell(&self) -> BMOCFlatIterCell<'_> {
@@ -1172,7 +1171,7 @@ impl BMOC {
 
   /// Transform this (B)MOC as a simple (sorted) array of ranges
   /// (WARNING: the ranges are at the MOC depth, not at the depth 29).
-  /// During the operation, we loose the `flag` information attached to each BMOC cell.  
+  /// During the operation, we loose the `flag` information attached to each BMOC cell.
   pub fn to_ranges(&self) -> Box<[std::ops::Range<u64>]> {
     let mut ranges: Vec<std::ops::Range<u64>> = Vec::with_capacity(self.entries.len());
     let mut prev_min = 0_u64;
@@ -1521,7 +1520,7 @@ impl BMOC {
         b"DTENDIAN" => check_keyword_and_str_val(kw_record, b"DTENDIAN", b"LITTLE")
           .map(|()| dtendian_found = true),
         b"DATE    " => get_str_val_no_quote(kw_record).map(|v| {
-          date = unsafe { str::from_utf8_unchecked(v) }
+          date = String::from_utf8_lossy(v)
             .parse::<DateTime<Utc>>()
             .ok()
             .map(|dt| dt.into())
@@ -1532,9 +1531,7 @@ impl BMOC {
           break;
         }
         _ => {
-          debug!("Ignored FITS card: {}", unsafe {
-            str::from_utf8_unchecked(kw_record)
-          });
+          debug!("Ignored FITS card: {}", String::from_utf8_lossy(kw_record));
           continue;
         }
       }?;

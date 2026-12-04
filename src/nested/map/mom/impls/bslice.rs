@@ -119,7 +119,7 @@ impl FITSMom {
         b"DTENDIAN" => check_keyword_and_str_val(kw_record, b"DTENDIAN", b"LITTLE")
           .map(|()| dtendian_found = true),
         b"DATE    " => get_str_val_no_quote(kw_record).map(|v| {
-          date = unsafe { str::from_utf8_unchecked(v) }
+          date = String::from_utf8_lossy(&v)
             .parse::<DateTime<Utc>>()
             .ok()
             .map(|dt| dt.into())
@@ -130,9 +130,7 @@ impl FITSMom {
           break;
         }
         _ => {
-          debug!("Ignored FITS card: {}", unsafe {
-            str::from_utf8_unchecked(kw_record)
-          });
+          debug!("Ignored FITS card: {}", String::from_utf8_lossy(&kw_record));
           continue;
         }
       }?;
@@ -297,7 +295,7 @@ impl<Z: Z4FITS, V: V4FITS> FitsMMappedCIndex<Z, V> {
 
 /// Implementation of a MOM from a slice of bytes containing ordered `(zuniq, values)` tuples.
 /// The purpose of this implementation is to be able to directly read entries from a slice of u8,
-/// as stored in a file.   
+/// as stored in a file.
 #[derive(Debug)]
 pub struct MomSliceImpl<'b, Z, V>
 where
