@@ -29,7 +29,7 @@ use std::{
   path::Path,
   ptr::slice_from_raw_parts,
   slice::Iter,
-  slice::{Chunks, ChunksMut, from_raw_parts},
+  slice::{Chunks, ChunksMut},
   str,
   time::SystemTime,
 };
@@ -1616,19 +1616,15 @@ impl<'a, H: HHash, T: HCIndexValue> BorrowedCIndexExplicit<'a, H, T> {
   fn get_h<S: HHash>(&self, index: usize) -> S {
     let h_size = size_of::<S>();
     let hv_size = h_size + size_of::<T>();
-    let ptr = self.bytes.as_ptr();
-    S::from_le_bytes(
-      &unsafe { from_raw_parts(ptr.add(index * hv_size), h_size) }
-        .try_into()
-        .unwrap(),
-    )
+    let start = index * hv_size;
+    S::from_le_bytes(&self.bytes[start..start + h_size].try_into().unwrap())
   }
 
   fn get_entry<S: HHash>(&self, index: usize) -> (S, T) {
     let h_size = size_of::<S>();
     let hv_size = h_size + size_of::<T>();
-    let ptr = self.bytes.as_ptr();
-    let sub_slice = unsafe { from_raw_parts(ptr.add(index * hv_size), hv_size) };
+    let start = index * hv_size;
+    let sub_slice = &self.bytes[start..start + hv_size];
     let (z, v) = sub_slice.split_at(h_size);
     (
       S::from_le_bytes(&z.try_into().unwrap()),
@@ -1722,7 +1718,7 @@ impl<'a, H: HHash, T: HCIndexValue> HCIndex for BorrowedCIndexExplicit<'a, H, T>
     } else {
       match self.binary_search_get_u64(hash) {
         Ok(i) => self.get_entry::<u64>(i).1,
-        Err(i) => self.get_entry::<u64>(i.min(self.len() - 1) - 1).1,
+        Err(i) => self.get_entry::<u64>(i.min(self.len() - 1)).1,
       }
     }
   }
@@ -1773,6 +1769,59 @@ impl<'a, H: HHash, T: HCIndexValue> HCIndex for BorrowedCIndexExplicit<'a, H, T>
 #[cfg(test)]
 mod tests {
   use super::*;
+
+  #[cfg(not(target_arch = "wasm32"))]
+  #[test]
+  fn testok_cindex_explicit_tofrom_fits_get() {
+    // Depth 13 stores u32 hashes, depth 14 u64 hashes: both must give the values of the owned index
+    for depth in [13_u8, 14] {
+      let path = format!("cindex_explicit_d{}.fits", depth);
+      let entries = vec![(100_u64, 7_u64), (200, 9), (300, 12)];
+      let owned = OwnedCIndexExplicit::<u64, u64>::new_unchecked(depth, entries);
+      owned
+        .to_fits_file(
+          &path,
+          HCIndexShape::Explicit,
+          None,
+          None,
+          None,
+          None,
+          None,
+          None,
+        )
+        .unwrap();
+      match FITSCIndex::from_fits_file(&path) {
+        Ok(FITSCIndex::ExplicitU32U64(provider)) => {
+          let borrowed = provider.get_hcindex();
+          for h in [0_u64, 50, 99, 100, 101, 150, 200, 250, 300, 301, 1000] {
+            assert_eq!(borrowed.get(h), owned.get(h), "depth {}, hash {}", depth, h);
+          }
+        }
+        Ok(FITSCIndex::ExplicitU64U64(provider)) => {
+          let borrowed = provider.get_hcindex();
+          for h in [0_u64, 50, 99, 100, 101, 150, 200, 250, 300, 301, 1000] {
+            assert_eq!(borrowed.get(h), owned.get(h), "depth {}, hash {}", depth, h);
+          }
+        }
+        _ => panic!("unexpected explicit index type at depth {}", depth),
+      }
+      std::fs::remove_file(&path).unwrap();
+    }
+  }
+
+  // An empty explicit index has no value to return: get must panic, not read out of bounds
+  // (in a release build `len() - 1` wraps around)
+  #[test]
+  #[should_panic]
+  fn testko_cindex_explicit_empty_get_u32() {
+    BorrowedCIndexExplicit::<u32, u64>::new(13, &[]).get(50);
+  }
+
+  #[test]
+  #[should_panic]
+  fn testko_cindex_explicit_empty_get_u64() {
+    BorrowedCIndexExplicit::<u64, u64>::new(14, &[]).get(50);
+  }
 
   #[cfg(not(target_arch = "wasm32"))]
   #[test]
