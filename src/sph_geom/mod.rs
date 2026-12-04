@@ -234,9 +234,9 @@ impl Polygon {
 
       // Check if the intersection i belongs to the edge,
       // else check if the intersection of the opposite of i belongs to the edge,
-      if dot_product(pa, &i) > papb && dot_product(pb, &i) > papb {
+      if is_on_great_circle_arc(pa, pb, papb, &i) {
         vertices.push(i);
-      } else if dot_product(pa, &i.opposite()) > papb && dot_product(pb, &i.opposite()) > papb {
+      } else if is_on_great_circle_arc(pa, pb, papb, &i.opposite()) {
         vertices.push(i.opposite());
       }
 
@@ -627,13 +627,35 @@ fn intersect_point_in_polygon_great_circle_arc(
   a_dot_edge_normal: f64,
   b_dot_edge_normal: f64,
 ) -> Option<UnitVect3> {
-  let intersect = normalized_intersect_point(a, b, a_dot_edge_normal, b_dot_edge_normal);
+  let mut intersect = normalized_intersect_point(a, b, a_dot_edge_normal, b_dot_edge_normal);
+  // The formula gives either the intersection on the arc [a, b] or its opposite vector:
+  // keep the one on the arc, then require it to be on the arc [pA, pB]
+  if dot_product(a, &intersect) + dot_product(b, &intersect) < 0.0 {
+    intersect = intersect.opposite();
+  }
   let papb = dot_product(pa, pb);
-  if dot_product(pa, &intersect).abs() > papb && dot_product(pb, &intersect).abs() > papb {
+  if is_on_great_circle_arc(pa, pb, papb, &intersect) {
     Some(intersect)
   } else {
     None
   }
+}
+
+/// Tells if the point `p`, on the great circle of the arc `[pA, pB]` (length < PI), is on that arc.
+/// `p` is on the arc if it comes after `pA` and before `pB` turning around `pA x pB`, i.e. if
+/// `(pA x p).(pA x pB) > 0` and `(p x pB).(pA x pB) > 0`, which expand to the expressions below.
+/// Testing `pA.p > pA.pB && pB.p > pA.pB` instead also accepts points of the rest of the great
+/// circle when the arc is longer than 120 degrees.
+#[inline]
+fn is_on_great_circle_arc<T1, T2, T3>(pa: &T1, pb: &T2, pa_dot_pb: f64, p: &T3) -> bool
+where
+  T1: Vec3,
+  T2: Vec3,
+  T3: Vec3,
+{
+  let pa_dot_p = dot_product(pa, p);
+  let pb_dot_p = dot_product(pb, p);
+  pb_dot_p - pa_dot_pb * pa_dot_p > 0.0 && pa_dot_p - pa_dot_pb * pb_dot_p > 0.0
 }
 
 #[allow(clippy::many_single_char_names)]
@@ -692,6 +714,92 @@ mod tests {
         .collect::<Vec<LonLat>>()
         .into_boxed_slice(),
     )
+  }
+
+  #[test]
+  fn testok_intersect_great_circle_arc_long_edge() {
+    // The edge from (60, 60) to (0, -30) is longer than 90 degrees. Its great circle continues
+    // beyond (0, -30); crossing it there is not an intersection with the polygon.
+    let poly = create_polygon_from_lonlat(&[
+      (0.0_f64.to_radians(), -30.0_f64.to_radians()),
+      (120.0_f64.to_radians(), -30.0_f64.to_radians()),
+      (60.0_f64.to_radians(), 60.0_f64.to_radians()),
+    ]);
+    // North and east vertices of the depth 5 cell 4110, centred on (358.6, -32.8) deg
+    let v = vertices(5, 4110);
+    let n = Coo3D::from_sph_coo(v[2].0, v[2].1);
+    let e = Coo3D::from_sph_coo(v[1].0, v[1].1);
+    assert!(poly.intersect_great_circle_arc(&n, &e).is_none());
+    assert!(poly.intersect_great_circle_arc(&e, &n).is_none());
+    // A real crossing of the edge from (0, -30) to (120, -30), at lon 60 and
+    // lat = atan(tan(-30) / cos(60)), is found in both orders, on the arc
+    let a = Coo3D::from_sph_coo(60.0_f64.to_radians(), -20.0_f64.to_radians());
+    let b = Coo3D::from_sph_coo(60.0_f64.to_radians(), -70.0_f64.to_radians());
+    let expected_lat = ((-30.0_f64).to_radians().tan() / 60.0_f64.to_radians().cos()).atan();
+    for (p, q) in [(&a, &b), (&b, &a)] {
+      let i = poly.intersect_great_circle_arc(p, q).expect("intersection");
+      let i = Coo3D::from_vec3(i.x(), i.y(), i.z());
+      assert!(
+        (i.lon() - 60.0_f64.to_radians()).abs() < 1e-12,
+        "lon {}",
+        i.lon().to_degrees()
+      );
+      assert!(
+        (i.lat() - expected_lat).abs() < 1e-12,
+        "lat {}",
+        i.lat().to_degrees()
+      );
+    }
+  }
+
+  #[test]
+  fn testok_intersect_great_circle_arc_edge_longer_than_120() {
+    // The edge from (0, 0) to (170, 0) is longer than 120 degrees: points of the rest of the
+    // equator, between lon 190 and 340, are closer than 170 degrees to both of its ends.
+    let poly = create_polygon_from_lonlat(&[
+      (0.0_f64.to_radians(), 0.0_f64.to_radians()),
+      (170.0_f64.to_radians(), 0.0_f64.to_radians()),
+      (85.0_f64.to_radians(), -30.0_f64.to_radians()),
+    ]);
+    // This arc crosses the equator near lon 199, outside the polygon
+    let a = Coo3D::from_sph_coo(160.0_f64.to_radians(), -80.0_f64.to_radians());
+    let b = Coo3D::from_sph_coo(200.0_f64.to_radians(), 10.0_f64.to_radians());
+    assert!(poly.intersect_great_circle_arc(&a, &b).is_none());
+    assert!(poly.intersect_great_circle_arc(&b, &a).is_none());
+    // This one crosses the edge at (100, 0)
+    let a = Coo3D::from_sph_coo(100.0_f64.to_radians(), -10.0_f64.to_radians());
+    let b = Coo3D::from_sph_coo(100.0_f64.to_radians(), 10.0_f64.to_radians());
+    for (p, q) in [(&a, &b), (&b, &a)] {
+      let i = poly.intersect_great_circle_arc(p, q).expect("intersection");
+      let i = Coo3D::from_vec3(i.x(), i.y(), i.z());
+      assert!((i.lon() - 100.0_f64.to_radians()).abs() < 1e-12);
+      assert!(i.lat().abs() < 1e-12);
+    }
+  }
+
+  #[test]
+  fn testok_intersect_great_circle_all_edge_longer_than_120() {
+    // Same polygon; the meridian great circle at lon 100 / 280 crosses the long edge at
+    // (100, 0) only, whatever the orientation of its normal vector
+    let poly = create_polygon_from_lonlat(&[
+      (0.0_f64.to_radians(), 0.0_f64.to_radians()),
+      (170.0_f64.to_radians(), 0.0_f64.to_radians()),
+      (85.0_f64.to_radians(), -30.0_f64.to_radians()),
+    ]);
+    let lon = 100.0_f64.to_radians();
+    for sign in [1.0, -1.0] {
+      let n = UnitVect3::new_unsafe(-sign * lon.sin(), sign * lon.cos(), 0.0);
+      let points = poly.intersect_great_circle_all(&n);
+      assert_eq!(points.len(), 2);
+      for p in points {
+        let p = Coo3D::from_vec3(p.x(), p.y(), p.z());
+        assert!(
+          (p.lon() - lon).abs() < 1e-12,
+          "lon {}",
+          p.lon().to_degrees()
+        );
+      }
+    }
   }
 
   #[test]
