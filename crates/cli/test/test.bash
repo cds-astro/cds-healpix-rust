@@ -199,7 +199,7 @@ test_nested_bilinear_value(){
 }
 gtest "test_nested_bilinear_value" "Compute bilinear values"
 
-test_nested_bilinera_list(){
+test_nested_bilinear_list(){
   echo "0 1 2 3 4 5 6 7 8 9 10 11" | tr ' ' '\n' \
     | hpx nested center 0 list \
     | hpx nested bilinear 1 list
@@ -207,10 +207,10 @@ test_nested_bilinera_list(){
     | hpx nested center 0 list -d , \
     | hpx nested bilinear 1 list -d ,
 }
-gtest "test_nested_bilinera_list" "Compute bilinera values from lists"
+gtest "test_nested_bilinear_list" "Compute bilinear values from lists"
 
 
-test_nested_bilinera_csv(){
+test_nested_bilinear_csv(){
   echo "d0h 0 1 2 3 4 5 6 7 8 9 10 11" | tr ' ' '\n' \
     | hpx nested center 0 csv -d , --header --paste --paste-header "clon_deg,clat_deg"  \
     | hpx nested bilinear 1 csv -d , -l 2 -b 3 --header
@@ -221,7 +221,7 @@ test_nested_bilinera_csv(){
     | hpx nested center 0 csv -d , --header --paste --paste-header "clon_deg,clat_deg"  \
     | hpx nested bilinear 1 csv -d , -l 2 -b 3 --header --paste --paste-header "h1,w1,h2,w2,h3,w3,h4,w4"
 }
-gtest "test_nested_bilinera_csv" "Compute bilinera values from CSVs"
+gtest "test_nested_bilinear_csv" "Compute bilinear values from CSVs"
 
 test_nested_vertices_value(){
   hpx nested vertices 0 value 0
@@ -302,7 +302,7 @@ test_sort(){
   echo "* test_sort..."
   # Sort a file
   hpx sort --header -d , -o hipmain.sorted.csv  hipmain.csv
-  # Ensure is sorted (explicitely computing the HEALPi index):
+  # Ensure is sorted (explicitely computing the HEALPix index):
   [[ "$(hpx nested hash 15 csv --header -d, --paste hipmain.sorted.csv | sort -c -n -t , -k 3)" != "" ]] && { echo "File not sorted!"; exit 1; }
   # Ensures we get the same result by computing the HEALPix index and using the linux sort...
   diff <(hpx nested hash 15 csv --header -d, --paste hipmain.sorted.csv) \
