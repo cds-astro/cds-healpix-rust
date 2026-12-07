@@ -432,7 +432,7 @@ pub fn largest_center_to_vertex_distances_with_radius(
   let lat_max = lat_abs + r;
   let lat_min = lat_abs - r;
   if lat_max >= TRANSITION_LATITUDE {
-    let lon = (FRAC_PI_4 - (lon % FRAC_PI_2)).abs();
+    let lon = (FRAC_PI_4 - (lon.abs() % FRAC_PI_2)).abs();
     let cos_lat = lat_abs.cos();
     for depth in from_depth..to_depth {
       let csts = get_or_create(depth);
@@ -504,10 +504,10 @@ fn largest_lon_diff(lat_abs: f64, cos_lat: f64, radius: f64) -> f64 {
 ///   - Cell center: (lon_c = pi/4,  lat_c = asin(1 - ((1 - 1/nside)^2 / 3))
 /// > dMin = SC =  asin(1 - ((1 - 1/nside)^2 / 3)) - TRANSITION_LATITUDE
 /// - finally, linear approx:
-/// > d = ((lon % pi/2) - pi/4) * (dMax - dMin)/(pi/4 * (1 - 1/nside)) + dMin
+/// > d = |pi/4 - (|lon| % pi/2)| * (dMax - dMin)/(pi/4 * (1 - 1/nside)) + dMin
 #[inline]
 const fn largest_c2v_dist_in_npc(lon: f64, csts: &ConstantsC2V) -> f64 {
-  let lon = (FRAC_PI_4 - (lon % FRAC_PI_2)).abs();
+  let lon = (FRAC_PI_4 - (lon.abs() % FRAC_PI_2)).abs();
   debug_assert!(0_f64 <= lon && lon <= FRAC_PI_4);
   linear_approx(lon, csts.slope_npc, csts.intercept_npc)
 }
@@ -515,7 +515,7 @@ const fn largest_c2v_dist_in_npc(lon: f64, csts: &ConstantsC2V) -> f64 {
 #[inline]
 const fn largest_c2v_dist_in_npc_with_radius(lon: f64, radius: f64, csts: &ConstantsC2V) -> f64 {
   debug_assert!(0_f64 < radius);
-  let mut lon = (FRAC_PI_4 - (lon % FRAC_PI_2)).abs();
+  let mut lon = (FRAC_PI_4 - (lon.abs() % FRAC_PI_2)).abs();
   debug_assert!(0_f64 <= lon && lon <= FRAC_PI_4);
   lon = f64::min(lon + radius, FRAC_PI_4);
   linear_approx(lon, csts.slope_npc, csts.intercept_npc)
@@ -1964,6 +1964,29 @@ mod tests {
     let shs = to_squared_half_segment(ang_dist);
     let ang_dist_2 = sphe_dist(shs);
     assert!((ang_dist - ang_dist_2).abs() < 1e-4);
+  }
+
+  #[test]
+  fn testok_largest_c2v_distance_npc_negative_lon() {
+    // The grid is symmetric in longitude: a negative longitude gives the value of its opposite
+    let lat = 50.0_f64.to_radians();
+    let radius = 0.01_f64.to_radians();
+    for lon in [0.3_f64, 1.0, 2.0, 4.0, 6.0] {
+      for depth in 1..10 {
+        assert_eq!(
+          largest_center_to_vertex_distance(depth, -lon, lat),
+          largest_center_to_vertex_distance(depth, lon, lat)
+        );
+        assert_eq!(
+          largest_center_to_vertex_distance_with_radius(depth, -lon, lat, radius),
+          largest_center_to_vertex_distance_with_radius(depth, lon, lat, radius)
+        );
+      }
+      assert_eq!(
+        largest_center_to_vertex_distances_with_radius(0, 10, -lon, lat, radius),
+        largest_center_to_vertex_distances_with_radius(0, 10, lon, lat, radius)
+      );
+    }
   }
 
   #[test]
