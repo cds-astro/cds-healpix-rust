@@ -443,25 +443,35 @@ pub fn largest_center_to_vertex_distances_with_radius(
   } else if lat_min >= LAT_OF_SQUARE_CELL {
     for depth in from_depth..to_depth {
       let csts = get_or_create(depth);
-      let val_max = lat_abs + radius + csts.largest_center_to_vertex_dist;
+      let r = radius + csts.largest_center_to_vertex_dist;
+      let val_max = lat_abs + r;
       vec.push(largest_c2v_dist_in_eqr_top(val_max, csts));
     }
   } else if lat_max <= LAT_OF_SQUARE_CELL {
     for depth in from_depth..to_depth {
       let csts = get_or_create(depth);
-      let val_min = f64::max(lat_abs - radius - csts.largest_center_to_vertex_dist, 0_f64);
+      let r = radius + csts.largest_center_to_vertex_dist;
+      let val_min = f64::max(lat_abs - r, 0_f64);
       vec.push(largest_c2v_dist_in_eqr_bottom(val_min, csts));
     }
   } else {
     for depth in from_depth..to_depth {
       let csts = get_or_create(depth);
-      let r = csts.largest_center_to_vertex_dist;
-      let val_max = f64::min(lat_abs + radius + r, TRANSITION_LATITUDE);
-      let val_min = f64::max(lat_abs - radius - r, 0_f64);
-      vec.push(f64::max(
-        largest_c2v_dist_in_eqr_top(val_max, csts),
-        largest_c2v_dist_in_eqr_bottom(val_min, csts),
-      ));
+      let r = radius + csts.largest_center_to_vertex_dist;
+      let val_max = f64::min(lat_abs + r, TRANSITION_LATITUDE);
+      let val_min = f64::max(lat_abs - r, 0_f64);
+      // The band crosses LAT_OF_SQUARE_CELL with the margin of `from_depth`, but the smaller
+      // margin of a deeper depth may leave it on one side.
+      vec.push(if val_min >= LAT_OF_SQUARE_CELL {
+        largest_c2v_dist_in_eqr_top(val_max, csts)
+      } else if val_max <= LAT_OF_SQUARE_CELL {
+        largest_c2v_dist_in_eqr_bottom(val_min, csts)
+      } else {
+        f64::max(
+          largest_c2v_dist_in_eqr_top(val_max, csts),
+          largest_c2v_dist_in_eqr_bottom(val_min, csts),
+        )
+      });
     }
   }
   vec.into_boxed_slice()
@@ -1825,6 +1835,24 @@ mod tests {
     });
     assert_eq!(a, b);
     assert_eq!(a, get_or_create(5).slope_npc);
+  }
+
+  #[test]
+  fn testok_largest_c2v_distances_with_radius_eqr() {
+    // With the margin of the start depth, the latitude band crosses LAT_OF_SQUARE_CELL; with
+    // the smaller margins of the deeper depths it lies below it (first case, the cone
+    // (0.3, -5deg, 10deg) at depth 3) or above it (second case, (0.3, 30deg, 3deg) at depth 4).
+    let lon = 0.3_f64;
+    for (lat, radius, from_depth) in [(-5.0_f64, 10.0_f64, 2_u8), (30.0, 3.0, 3)] {
+      let (lat, radius) = (lat.to_radians(), radius.to_radians());
+      let distances =
+        largest_center_to_vertex_distances_with_radius(from_depth, 10, lon, lat, radius);
+      assert_eq!(distances.len(), (10 - from_depth) as usize);
+      for (depth, d) in (from_depth..10).zip(distances.iter()) {
+        let expected = largest_center_to_vertex_distance_with_radius(depth, lon, lat, radius);
+        assert_eq!(*d, expected);
+      }
+    }
   }
 
   #[test]
