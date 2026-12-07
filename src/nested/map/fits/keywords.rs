@@ -14,11 +14,12 @@ pub trait FitsCard: Sized {
   const KEYWORD: &'static [u8; 8];
 
   fn keyword_str() -> &'static str {
-    unsafe { str::from_utf8_unchecked(Self::KEYWORD) }
+    // Since static keywords are defined in the code, the error should never happen!
+    str::from_utf8(Self::KEYWORD).expect("Static keyword contains non-UTF8 characters!")
   }
 
   fn keyword_string() -> String {
-    unsafe { String::from_utf8_unchecked(Self::KEYWORD.to_vec()) }
+    String::from_utf8_lossy(Self::KEYWORD).to_string()
   }
 
   fn parse_value(keyword_record: &[u8]) -> Result<Self, FitsError> {
@@ -46,7 +47,7 @@ pub trait FitsCard: Sized {
         "{:?}",
         expected_values
           .iter()
-          .map(|v| unsafe { String::from_utf8_unchecked(v.to_vec()) })
+          .map(|v| String::from_utf8_lossy(&v).to_string())
           .collect::<Vec<String>>()
       ),
       actual: String::from_utf8_lossy(parsed_value).to_string(),
@@ -200,12 +201,12 @@ impl TForm {
         b"E" => Ok(TForm::E(None)),
         b"D" => Ok(TForm::D(None)),
         parsed_value => Err(FitsError::UnexpectedValue {
-          keyword: unsafe { String::from_utf8_unchecked(get_keyword(keyword_record).to_vec()) },
+          keyword: String::from_utf8_lossy(get_keyword(keyword_record)).to_string(),
           expected: format!(
             "{:?}",
             expected_values
               .iter()
-              .map(|v| unsafe { String::from_utf8_unchecked(v.to_vec()) })
+              .map(|v| String::from_utf8_lossy(&v[..]).to_string())
               .collect::<Vec<String>>()
           ),
           actual: String::from_utf8_lossy(parsed_value).to_string(),
@@ -213,7 +214,7 @@ impl TForm {
       }
     } else {
       let (n, k) = val.split_at(val.len() - 1);
-      let n_str = unsafe { str::from_utf8_unchecked(n) };
+      let n_str = String::from_utf8_lossy(n);
       let n = n_str
         .parse::<u32>()
         .map_err(|err| FitsError::WrongUintValue {
@@ -228,12 +229,12 @@ impl TForm {
         b"E" => Ok(TForm::E(Some(n))),
         b"D" => Ok(TForm::D(Some(n))),
         parsed_value => Err(FitsError::UnexpectedValue {
-          keyword: unsafe { String::from_utf8_unchecked(get_keyword(keyword_record).to_vec()) },
+          keyword: String::from_utf8_lossy(get_keyword(keyword_record)).to_string(),
           expected: format!(
             "{:?}",
             expected_values
               .iter()
-              .map(|v| unsafe { String::from_utf8_unchecked(v.to_vec()) })
+              .map(|v| String::from_utf8_lossy(&v[..]).to_string())
               .collect::<Vec<String>>()
           ),
           actual: String::from_utf8_lossy(parsed_value).to_string(),
@@ -755,7 +756,10 @@ impl SkymapKeywords {
   }
 
   pub(super) fn keyword_str(&self) -> &str {
-    unsafe { str::from_utf8_unchecked(self.keyword()) }.trim_end()
+    // Since keyword comes from the code, this shhould neve happen!
+    str::from_utf8(self.keyword())
+      .expect("Keyword contains non-UTF8 characters")
+      .trim_end()
   }
 
   fn write_keyword_record(&self, keyword_record: &mut [u8]) -> Result<(), FitsError> {

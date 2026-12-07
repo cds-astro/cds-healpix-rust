@@ -19,7 +19,6 @@
 //  outX = _pext_u32(code, 0x09249249);
 //  outY = _pext_u32(code, 0x12492492);
 //  outZ = _pext_u32(code, 0x24924924);
-use std::mem;
 
 static LUPT_TO_HASH: [u16; 256] = [
   0x0000, 0x0001, 0x0004, 0x0005, 0x0010, 0x0011, 0x0014, 0x0015, 0x0040, 0x0041, 0x0044, 0x0045,
@@ -442,22 +441,11 @@ impl ZOrderCurve for MediuZOC {
 pub struct LargeZOC;
 impl ZOrderCurve for LargeZOC {
   fn i02h(&self, i: u32) -> u64 {
-    // to/from_le do nothing on x86 architectures (which are in LE), so not perf penalty
     let bytes: [u8; 4] = i.to_le_bytes();
-    /*(     LUPT_TO_HASH[bytes[0] as usize] as u64
-        | (LUPT_TO_HASH[bytes[1] as usize] as u64) << 16
-        | (LUPT_TO_HASH[bytes[2] as usize] as u64) << 32
-        | (LUPT_TO_HASH[bytes[3] as usize] as u64) << 48
-    ) as u64*/
-    // Portability on BE architecture to be tested!! (if not portable, use the above formulation)
-    u64::from_le(unsafe {
-      mem::transmute::<[u16; 4], u64>([
-        LUPT_TO_HASH[bytes[0] as usize],
-        LUPT_TO_HASH[bytes[1] as usize],
-        LUPT_TO_HASH[bytes[2] as usize],
-        LUPT_TO_HASH[bytes[3] as usize],
-      ])
-    })
+    (LUPT_TO_HASH[bytes[0] as usize] as u64)
+      | (LUPT_TO_HASH[bytes[1] as usize] as u64) << 16
+      | (LUPT_TO_HASH[bytes[2] as usize] as u64) << 32
+      | (LUPT_TO_HASH[bytes[3] as usize] as u64) << 48
   }
   fn h2ij(&self, h: u64) -> u64 {
     let bytes: [u8; 8] = h.to_le_bytes();
@@ -1099,6 +1087,24 @@ mod tests {
         ))]
         assert_eq!(m2, m3);
       }
+    }
+  }
+
+  #[test]
+  fn test_large_lut_i02h_values() {
+    // Spreads the bits of i to the even bits of the result, whatever the byte order of the target
+    for (i, h) in [
+      (0x0000_0001u32, 0x0000_0000_0000_0001u64),
+      (0x0000_0100, 0x0000_0000_0001_0000),
+      (0x0001_0000, 0x0000_0001_0000_0000),
+      (0x0100_0000, 0x0001_0000_0000_0000),
+      (0x8000_0000, 0x4000_0000_0000_0000),
+      (0x0102_0304, 0x0001_0004_0005_0010),
+      (0xFFFF_FFFF, 0x5555_5555_5555_5555),
+    ] {
+      assert_eq!(LARGE_ZOC_LUT.i02h(i), h, "i = {:#010x}", i);
+      assert_eq!(LARGE_ZOC_LUT.i02h(i), LARGE_ZOC_XOR.i02h(i));
+      assert_eq!(LARGE_ZOC_LUT.oj2h(i), h << 1);
     }
   }
 

@@ -17,7 +17,7 @@
 use std::{
   array::TryFromSliceError,
   cmp::Ordering,
-  collections::{btree_map, BTreeMap},
+  collections::{BTreeMap, btree_map},
   convert::{TryFrom, TryInto},
   fmt::Display,
   fs::File,
@@ -29,7 +29,7 @@ use std::{
   path::Path,
   ptr::slice_from_raw_parts,
   slice::Iter,
-  slice::{from_raw_parts, Chunks, ChunksMut},
+  slice::{Chunks, ChunksMut},
   str,
   time::SystemTime,
 };
@@ -42,6 +42,7 @@ use num_traits::{FromBytes, ToBytes, Zero};
 use crate::{
   depth_from_n_hash_unsafe, n_hash,
   nested::map::{
+    HHash,
     fits::{
       error::FitsError,
       read::{
@@ -54,7 +55,6 @@ use crate::{
       },
     },
     skymap::SkyMap,
-    HHash,
   },
 };
 
@@ -555,9 +555,11 @@ fn append_optional_card(
     );
   }
   if let Some(indexed_file_mdr5) = indexed_file_md5 {
-    write_str_keyword_record(it.next().unwrap(), b"IDXF_MD5", unsafe {
-      str::from_utf8_unchecked(&indexed_file_mdr5)
-    });
+    write_str_keyword_record(
+      it.next().unwrap(),
+      b"IDXF_MD5",
+      &String::from_utf8_lossy(&indexed_file_mdr5),
+    );
   }
   if let Some(indexed_file_last_modif_date) = indexed_file_last_modif_date {
     write_str_keyword_record(
@@ -974,7 +976,7 @@ impl FITSCIndex {
         b"IDXF_MD5" => get_str_val_no_quote(kw_record)
           .map(|v| indexed_file_md5 = Some(String::from_utf8_lossy(v).to_string())),
         b"IDXF_LMD" => get_str_val_no_quote(kw_record).map(|v| {
-          indexed_file_last_modif_date = unsafe { str::from_utf8_unchecked(v) }
+          indexed_file_last_modif_date = String::from_utf8_lossy(&v)
             .parse::<DateTime<Utc>>()
             .ok()
             .map(|dt| dt.into())
@@ -984,7 +986,7 @@ impl FITSCIndex {
         b"IDXC_LAT" => get_str_val_no_quote(kw_record)
           .map(|v| indexed_colname_lat = Some(String::from_utf8_lossy(v).to_string())),
         b"DATE    " => get_str_val_no_quote(kw_record).map(|v| {
-          date = unsafe { str::from_utf8_unchecked(v) }
+          date = String::from_utf8_lossy(&v)
             .parse::<DateTime<Utc>>()
             .ok()
             .map(|dt| dt.into())
@@ -995,9 +997,7 @@ impl FITSCIndex {
           break;
         }
         _ => {
-          debug!("Ignored FITS card: {}", unsafe {
-            str::from_utf8_unchecked(kw_record)
-          });
+          debug!("Ignored FITS card: {}", String::from_utf8_lossy(&kw_record));
           continue;
         }
       }?;
@@ -1616,19 +1616,15 @@ impl<'a, H: HHash, T: HCIndexValue> BorrowedCIndexExplicit<'a, H, T> {
   fn get_h<S: HHash>(&self, index: usize) -> S {
     let h_size = size_of::<S>();
     let hv_size = h_size + size_of::<T>();
-    let ptr = self.bytes.as_ptr();
-    S::from_le_bytes(
-      &unsafe { from_raw_parts(ptr.add(index * hv_size), h_size) }
-        .try_into()
-        .unwrap(),
-    )
+    let start = index * hv_size;
+    S::from_le_bytes(&self.bytes[start..start + h_size].try_into().unwrap())
   }
 
   fn get_entry<S: HHash>(&self, index: usize) -> (S, T) {
     let h_size = size_of::<S>();
     let hv_size = h_size + size_of::<T>();
-    let ptr = self.bytes.as_ptr();
-    let sub_slice = unsafe { from_raw_parts(ptr.add(index * hv_size), hv_size) };
+    let start = index * hv_size;
+    let sub_slice = &self.bytes[start..start + hv_size];
     let (z, v) = sub_slice.split_at(h_size);
     (
       S::from_le_bytes(&z.try_into().unwrap()),
@@ -1722,7 +1718,7 @@ impl<'a, H: HHash, T: HCIndexValue> HCIndex for BorrowedCIndexExplicit<'a, H, T>
     } else {
       match self.binary_search_get_u64(hash) {
         Ok(i) => self.get_entry::<u64>(i).1,
-        Err(i) => self.get_entry::<u64>(i.min(self.len() - 1) - 1).1,
+        Err(i) => self.get_entry::<u64>(i.min(self.len() - 1)).1,
       }
     }
   }
@@ -1773,6 +1769,59 @@ impl<'a, H: HHash, T: HCIndexValue> HCIndex for BorrowedCIndexExplicit<'a, H, T>
 #[cfg(test)]
 mod tests {
   use super::*;
+
+  #[cfg(not(target_arch = "wasm32"))]
+  #[test]
+  fn testok_cindex_explicit_tofrom_fits_get() {
+    // Depth 13 stores u32 hashes, depth 14 u64 hashes: both must give the values of the owned index
+    for depth in [13_u8, 14] {
+      let path = format!("cindex_explicit_d{}.fits", depth);
+      let entries = vec![(100_u64, 7_u64), (200, 9), (300, 12)];
+      let owned = OwnedCIndexExplicit::<u64, u64>::new_unchecked(depth, entries);
+      owned
+        .to_fits_file(
+          &path,
+          HCIndexShape::Explicit,
+          None,
+          None,
+          None,
+          None,
+          None,
+          None,
+        )
+        .unwrap();
+      match FITSCIndex::from_fits_file(&path) {
+        Ok(FITSCIndex::ExplicitU32U64(provider)) => {
+          let borrowed = provider.get_hcindex();
+          for h in [0_u64, 50, 99, 100, 101, 150, 200, 250, 300, 301, 1000] {
+            assert_eq!(borrowed.get(h), owned.get(h), "depth {}, hash {}", depth, h);
+          }
+        }
+        Ok(FITSCIndex::ExplicitU64U64(provider)) => {
+          let borrowed = provider.get_hcindex();
+          for h in [0_u64, 50, 99, 100, 101, 150, 200, 250, 300, 301, 1000] {
+            assert_eq!(borrowed.get(h), owned.get(h), "depth {}, hash {}", depth, h);
+          }
+        }
+        _ => panic!("unexpected explicit index type at depth {}", depth),
+      }
+      std::fs::remove_file(&path).unwrap();
+    }
+  }
+
+  // An empty explicit index has no value to return: get must panic, not read out of bounds
+  // (in a release build `len() - 1` wraps around)
+  #[test]
+  #[should_panic]
+  fn testko_cindex_explicit_empty_get_u32() {
+    BorrowedCIndexExplicit::<u32, u64>::new(13, &[]).get(50);
+  }
+
+  #[test]
+  #[should_panic]
+  fn testko_cindex_explicit_empty_get_u64() {
+    BorrowedCIndexExplicit::<u64, u64>::new(14, &[]).get(50);
+  }
 
   #[cfg(not(target_arch = "wasm32"))]
   #[test]

@@ -10,7 +10,7 @@ use std::{
 };
 
 use super::{
-  super::skymap::{implicit::ImplicitSkyMapArray, SkyMapEnum},
+  super::skymap::{SkyMapEnum, implicit::ImplicitSkyMapArray},
   error::FitsError,
   gz::{is_gz, uncompress},
   keywords::{
@@ -32,22 +32,22 @@ use crate::{depth, is_nside, n_hash};
 /// To be fast (in execution and development), we start by a non-flexible approach in which we
 /// expect the BINTABLE extension to contains:
 /// ```bash
-/// XTENSION= 'BINTABLE'           / binary table extension                         
-/// BITPIX  =                    8 / array data type                                
+/// XTENSION= 'BINTABLE'           / binary table extension
+/// BITPIX  =                    8 / array data type
 /// NAXIS   =                    2 / number of array dimensions
-/// NAXIS1  =                    ?? / length of dimension 1                          
-/// NAXIS2  =                   ?? / length of dimension 2                          
-/// PCOUNT  =                    0 / number of group parameters                     
-/// GCOUNT  =                    1 / number of groups                               
+/// NAXIS1  =                    ?? / length of dimension 1
+/// NAXIS2  =                   ?? / length of dimension 2
+/// PCOUNT  =                    0 / number of group parameters
+/// GCOUNT  =                    1 / number of groups
 /// TFIELDS =                   ?? / number of table fields
 /// TTYPE1  = 'XXX'
 /// TFORM1  = 'XXX'       // MUST CONTAINS D (f64) or E (f32), K, J, I , B
 /// TTYPE2  = ???
-/// TFORM2  = ???                                                            
+/// TFORM2  = ???
 /// ...
-/// MOC     =                    T                                                  
-/// PIXTYPE = 'HEALPIX '           / HEALPIX pixelisation                           
-/// ORDERING= 'NESTED  '           / Pixel ordering scheme: RING, NESTED, or NUNIQ  
+/// MOC     =                    T
+/// PIXTYPE = 'HEALPIX '           / HEALPIX pixelisation
+/// ORDERING= 'NESTED  '           / Pixel ordering scheme: RING, NESTED, or NUNIQ
 /// COORDSYS= 'C       '  // WARNING if not found
 /// NSIDE    =                  ?? / MOC resolution (best nside)
 ///  or
@@ -113,9 +113,7 @@ pub fn from_fits_skymap_internal<R: BufRead>(mut reader: R) -> Result<SkyMapEnum
           if &kw_record[0..4] == b"END " {
             break 'hr;
           } else {
-            debug!("Ignored FITS card: {}", unsafe {
-              str::from_utf8_unchecked(kw_record)
-            })
+            debug!("Ignored FITS card: {}", String::from_utf8_lossy(kw_record))
           }
         }
       }
@@ -474,9 +472,9 @@ pub(crate) fn check_keyword_and_val(
 ) -> Result<(), FitsError> {
   debug!(
     "Check KW: '{}' and val: '{}' in card: '{}'.",
-    unsafe { str::from_utf8_unchecked(expected_kw) },
-    unsafe { str::from_utf8_unchecked(expected_val) },
-    unsafe { str::from_utf8_unchecked(keyword_record) }
+    String::from_utf8_lossy(expected_kw),
+    String::from_utf8_lossy(expected_val),
+    String::from_utf8_lossy(keyword_record)
   );
   check_expected_keyword(keyword_record, expected_kw)
     .and_then(|()| check_for_value_indicator(keyword_record))
@@ -490,9 +488,9 @@ pub(crate) fn check_keyword_and_str_val(
 ) -> Result<(), FitsError> {
   debug!(
     "Check KW: '{}' and val: '{}' in card: '{}'.",
-    unsafe { str::from_utf8_unchecked(expected_kw) },
-    unsafe { str::from_utf8_unchecked(expected_val) },
-    unsafe { str::from_utf8_unchecked(keyword_record) }
+    String::from_utf8_lossy(expected_kw),
+    String::from_utf8_lossy(expected_val),
+    String::from_utf8_lossy(keyword_record)
   );
   check_expected_keyword(keyword_record, expected_kw)
     .and_then(|()| check_for_value_indicator(keyword_record))
@@ -509,8 +507,8 @@ where
 {
   debug!(
     "Check KW: '{}' and return uint from card: '{}'.",
-    unsafe { str::from_utf8_unchecked(expected_kw) },
-    unsafe { str::from_utf8_unchecked(keyword_record) }
+    String::from_utf8_lossy(expected_kw),
+    String::from_utf8_lossy(keyword_record)
   );
   check_expected_keyword(keyword_record, expected_kw)
     .and_then(|()| check_for_value_indicator(keyword_record))
@@ -524,14 +522,17 @@ pub(crate) fn check_keyword_and_get_str_val<'a>(
 ) -> Result<&'a str, FitsError> {
   debug!(
     "Check KW: '{}' and return str from card: '{}'.",
-    unsafe { str::from_utf8_unchecked(expected_kw) },
-    unsafe { str::from_utf8_unchecked(keyword_record) }
+    String::from_utf8_lossy(expected_kw),
+    String::from_utf8_lossy(keyword_record)
   );
   check_expected_keyword(keyword_record, expected_kw)
     .and_then(|()| check_for_value_indicator(keyword_record))
     .and_then(|()| {
-      // We go unsafe because FITS headers are not supposed to contain non-ASCII chars
-      get_str_val_no_quote(keyword_record).map(|bytes| unsafe { str::from_utf8_unchecked(bytes) })
+      get_str_val_no_quote(keyword_record).and_then(|bytes| {
+        str::from_utf8(bytes).map_err(|_| {
+          FitsError::new_custom(String::from("Non UTF8 characters detected in FITS file"))
+        })
+      })
     })
 }
 
@@ -544,13 +545,10 @@ pub(crate) fn check_expected_keyword(
   if &keyword_record[..expected.len()] == expected {
     Ok(())
   } else {
-    // We know what we put in it, so unsafe is ok here
-    let expected = String::from(unsafe { str::from_utf8_unchecked(expected) }.trim_end());
-    // Here, may contains binary data
+    let expected = String::from_utf8_lossy(expected).trim_end().to_string();
     let actual = String::from_utf8_lossy(&keyword_record[..expected.len()])
       .trim_end()
       .to_string();
-    // panic!("Ecpected: {}, Actual: {}", expected, String::from_utf8_lossy(&src[..]));
     Err(FitsError::UnexpectedKeyword { expected, actual })
   }
 }
@@ -594,7 +592,7 @@ pub(crate) fn check_expected_value(
       .trim_end()
       .to_string();
     // We know what we put in it, so unsafe is ok here
-    let expected = String::from(unsafe { str::from_utf8_unchecked(expected) });
+    let expected = String::from_utf8_lossy(expected).to_string();
     // Here, may contains binary data
     let actual = String::from_utf8_lossy(&lt_src[..expected.len()]).to_string();
     Err(FitsError::UnexpectedValue {
@@ -617,9 +615,7 @@ pub(crate) fn check_expected_str_value(
       let keyword = String::from_utf8_lossy(&keyword_record[0..8])
         .trim_end()
         .to_string();
-      // We know what we put in it, so unsafe is ok here
-      let expected = String::from(unsafe { str::from_utf8_unchecked(expected) });
-      // Here, may contains binary data
+      let expected = String::from_utf8_lossy(expected).to_string();
       let actual = String::from_utf8_lossy(actual).to_string();
       Err(FitsError::UnexpectedValue {
         keyword,
@@ -657,8 +653,7 @@ where
       .to_string();
     Err(FitsError::UintValueNotFound { keyword_record })
   } else {
-    // we go unsafe and unwrap because we already tested for regular digits
-    let str_val = unsafe { str::from_utf8_unchecked(&src[..to]) };
+    let str_val = String::from_utf8_lossy(&src[..to]);
     str_val.parse::<T>().map_err(|e| FitsError::WrongUintValue {
       context: str_val.to_string(),
       err: e,

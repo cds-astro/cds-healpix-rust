@@ -232,9 +232,15 @@ pub trait ImplicitSHCIndex<T: UInt>: SHCIndex<T> {
       );
     }
     if let Some(indexed_file_mdr5) = indexed_file_md5 {
-      write_str_keyword_record(it.next().unwrap(), b"IDXF_MD5", unsafe {
-        str::from_utf8_unchecked(&indexed_file_mdr5)
-      });
+      write_str_keyword_record(
+        it.next().unwrap(),
+        b"IDXF_MD5",
+        str::from_utf8(&indexed_file_mdr5).map_err(|_| {
+          FitsError::new_custom(String::from(
+            "Value of keyword IDXF_MD5 contains non-UTF8 characters!",
+          ))
+        })?,
+      );
     }
     if let Some(indexed_file_last_modif_date) = indexed_file_last_modif_date {
       write_str_keyword_record(
@@ -351,9 +357,15 @@ pub trait ExplicitSHCIndex<T: UInt>: SHCIndex<T> {
       );
     }
     if let Some(indexed_file_mdr5) = indexed_file_md5 {
-      write_str_keyword_record(it.next().unwrap(), b"IDXF_MD5", unsafe {
-        str::from_utf8_unchecked(&indexed_file_mdr5)
-      });
+      write_str_keyword_record(
+        it.next().unwrap(),
+        b"IDXF_MD5",
+        str::from_utf8(&indexed_file_mdr5).map_err(|_| {
+          FitsError::new_custom(String::from(
+            "Value of keyword IDXF_MD5 contains non-UTF8 characters!",
+          ))
+        })?,
+      );
     }
     if let Some(indexed_file_last_modif_date) = indexed_file_last_modif_date {
       write_str_keyword_record(
@@ -814,7 +826,7 @@ impl FITSSCIndex {
         b"IDXF_MD5" => get_str_val_no_quote(kw_record)
           .map(|v| indexed_file_md5 = Some(String::from_utf8_lossy(v).to_string())),
         b"IDXF_LMD" => get_str_val_no_quote(kw_record).map(|v| {
-          indexed_file_last_modif_date = unsafe { str::from_utf8_unchecked(v) }
+          indexed_file_last_modif_date = String::from_utf8_lossy(v)
             .parse::<DateTime<Utc>>()
             .ok()
             .map(|dt| dt.into())
@@ -824,7 +836,7 @@ impl FITSSCIndex {
         b"IDXC_LAT" => get_str_val_no_quote(kw_record)
           .map(|v| indexed_colname_lat = Some(String::from_utf8_lossy(v).to_string())),
         b"DATE    " => get_str_val_no_quote(kw_record).map(|v| {
-          date = unsafe { str::from_utf8_unchecked(v) }
+          date = String::from_utf8_lossy(v)
             .parse::<DateTime<Utc>>()
             .ok()
             .map(|dt| dt.into())
@@ -835,9 +847,7 @@ impl FITSSCIndex {
           break;
         }
         _ => {
-          debug!("Ignored FITS card: {}", unsafe {
-            str::from_utf8_unchecked(kw_record)
-          });
+          debug!("Ignored FITS card: {}", String::from_utf8_lossy(kw_record));
           continue;
         }
       }?;
