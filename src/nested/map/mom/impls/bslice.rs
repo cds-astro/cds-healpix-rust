@@ -461,7 +461,7 @@ where
       Ok(i) => i..i + 1,
       Err(i) => i..i,
     };
-    while range.start - 1 > 0 && Z::are_overlapping(zuniq, self.get_z(range.start - 1)) {
+    while range.start > 0 && Z::are_overlapping(zuniq, self.get_z(range.start - 1)) {
       range.start -= 1;
     }
     while range.end < self.len() && Z::are_overlapping(zuniq, self.get_z(range.end)) {

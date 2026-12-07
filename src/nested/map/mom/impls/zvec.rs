@@ -132,7 +132,7 @@ where
       Ok(i) => i..i + 1,
       Err(i) => i..i,
     };
-    while range.start - 1 > 0 && Z::are_overlapping(zuniq, self.entries[range.start - 1].0) {
+    while range.start > 0 && Z::are_overlapping(zuniq, self.entries[range.start - 1].0) {
       range.start -= 1;
     }
     while range.end < self.entries.len() && Z::are_overlapping(zuniq, self.entries[range.end].0) {
@@ -785,7 +785,7 @@ where
   /// will have the same value as the parent cell.
   /// Additionally, if the resulting densities in 4 siblings are chi2 compatible, they are merged
   /// (recursively) into their parent cell.
-  /// # Example of application  
+  /// # Example of application
   /// * If both input MOMs contain density of sources in two catalogues and the given constant
   ///   is the surface area of a cone or radius `r`, then the output MOM represents the density of
   ///   spurious matches obtain when performing a cross-match of radius `r` between both catalogues
