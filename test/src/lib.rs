@@ -1,14 +1,8 @@
-#[macro_use]
-extern crate serde_derive;
-
-extern crate cdshealpix;
-
-use std::fs::File;
-use std::io::prelude::*;
-use std::time::{Duration, Instant};
+#[cfg(test)]
+use std::time::Instant;
+use std::{fs::File, io::prelude::*};
 
 use serde::{Deserialize, Serialize};
-use serde_derive::{Deserialize, Serialize};
 use serde_json::Result;
 
 use cdshealpix::nested::bmoc::*;

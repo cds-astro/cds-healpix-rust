@@ -1,13 +1,14 @@
-use base64::{decode, encode, DecodeError};
+use std::time::Instant;
 
-use std::cmp::max;
-use std::time::{Duration, Instant};
+use base64::prelude::*;
 
-use cdshealpix::nested::bmoc::*;
-use cdshealpix::nested::moc::compressed::{compress_unchecked, uncompress};
-use cdshealpix::nested::moc::op::{and, and_unchecked, not, not_unchecked, or, or_unchecked};
-use cdshealpix::nested::moc::{
-  self, HpxCell, LazyMOCIter, MOCIterator, OwnedMOC, OwnedRangeMOC, RangeMOCIterator,
+use cdshealpix::nested::{
+  bmoc::*,
+  moc::{
+    HpxCell, LazyMOCIter, MOCIterator, OwnedMOC, OwnedRangeMOC, RangeMOCIterator,
+    compressed::{compress_unchecked, uncompress},
+    op::{and_unchecked, not_unchecked, or, or_unchecked},
+  },
 };
 
 use cdshealpix_test::*;
@@ -270,7 +271,7 @@ fn test_compress_glimpse() {
     compressed_2.len()
   );
   let now = Instant::now();
-  let b64_2 = encode(&compressed_2[..]);
+  let b64_2 = BASE64_STANDARD.encode(&compressed_2[..]);
   println!(
     "GLIMPSE b64 done in {} ms. Out size: {} characters",
     now.elapsed().as_millis(),
@@ -342,7 +343,7 @@ fn test_compress_sdss() {
     compressed_2.len()
   );
   let now = Instant::now();
-  let b64_2 = encode(&compressed_2[..]);
+  let b64_2 = BASE64_STANDARD.encode(&compressed_2[..]);
   println!(
     "SDSS b64 done in {} ms. Out size: {} characters",
     now.elapsed().as_millis(),
@@ -377,7 +378,7 @@ fn test_compress_sdss() {
 fn test_and_compressed_iterators() {
   let glimpse = load_glimpse().unwrap().to_bmoc();
   let sdss = load_sdss().unwrap().to_bmoc();
-  let s_and_g = load_s_and_g().unwrap().to_bmoc();
+  // let s_and_g = load_s_and_g().unwrap().to_bmoc();
 
   let compressed_glimpse: Vec<u8> = compress_unchecked(LazyMOCIter::new(
     glimpse.get_depth_max(),
@@ -606,11 +607,11 @@ depth: 11; dist: 0.00033659544768602315; imin: 0; ifrac: 0; jmin: 288; jfrac: 0.
 fn compute_dmin() {
   use cdshealpix::{
     compass_point::{Cardinal, CardinalSet},
-    haversine_dist, n_hash,
-    nested::{get, internal_edge_northeast, path_along_cell_side, Layer},
+    haversine_dist,
+    nested::{get, internal_edge_northeast, path_along_cell_side},
     nside,
   };
-  const n_segments: u32 = 100_000;
+  const N_SEGMENTS: u32 = 100_000;
 
   let mut east = CardinalSet::new();
   east.set(Cardinal::E, true);
@@ -631,7 +632,7 @@ fn compute_dmin() {
       let vertex_map = layer.vertices_map(*hash, east);
       let vertex_east = vertex_map.get(Cardinal::E).unwrap();
       let edge_northwest =
-        path_along_cell_side(depth, *hash, &Cardinal::N, &Cardinal::W, true, n_segments);
+        path_along_cell_side(depth, *hash, &Cardinal::N, &Cardinal::W, true, N_SEGMENTS);
       for (i, pos) in edge_northwest.iter().enumerate() {
         let d = haversine_dist(vertex_east.0, vertex_east.1, pos.0, pos.1);
         if d < dmin {
@@ -647,7 +648,7 @@ fn compute_dmin() {
       depth,
       dmin,
       imin,
-      imin as f64 / n_segments as f64,
+      imin as f64 / N_SEGMENTS as f64,
       ihashmin,
       ihashmin as f64 / nside as f64
     );
@@ -722,8 +723,8 @@ fn compute_dmin() {
 fn compute_dmin_refined() {
   use cdshealpix::{
     compass_point::{Cardinal, CardinalSet},
-    haversine_dist, n_hash,
-    nested::{get, internal_edge_northeast, path_along_cell_side, Layer},
+    haversine_dist,
+    nested::{get, internal_edge_northeast, path_along_cell_side},
     nside,
   };
   // const n_segments: u32 = 100_000;
@@ -862,23 +863,49 @@ fn compute_dmin_refined() {
       }
     }
     println!(
-      "depth: {}; dist: {:e}; imin: {}; ifrac: {}; ihash: {}; ihashfrac: {}",
+      "depth: {}; dist: {:e}; imin: {}; ifrac: {}; ihash: {}; ihashfrac: {}; percentage: {}",
       depth,
       dmin,
       imin,
       imin as f64 / n_segments as f64,
       ihashmin,
-      ihashmin as f64 / nside as f64
+      ihashmin as f64 / nside as f64,
+      percentage,
     );
   }
 }
 
+fn test_miri() {
+  use cdshealpix::nested::map::mom::{Mom, ZUniqHashT, impls::bslice::MomSliceImpl};
+
+  let depth = 5u8;
+  let z = u64::to_zuniq(depth, 3);
+  let mut bytes = Vec::new();
+  bytes.extend_from_slice(&z.to_le_bytes()); // one entry: zuniq (8 bytes)
+  bytes.extend_from_slice(&42u64.to_le_bytes()); // + value (8 bytes)
+  let mom = MomSliceImpl::<u64, u64>::new(depth, &bytes);
+  // the cell is the first entry: range.start is 0 and get_z(0 - 1) reads before the buffer
+  let cells: Vec<(u64, u64)> = mom.get_copy_of_overlapped_cells(z).collect();
+  println!("{:?}", cells);
+}
+
 pub fn main() {
-  /*test_sdss_not();
+  // run using: cargo +nightly miri run --release
+  test_miri();
+
+  /*if true {
+    return;
+  }*/
+
+  test_sdss_not();
   test_glimpse_not();
   test_and();
   test_or();
   test_xor();
+
+  /*if true {
+    return;
+  }*/
 
   test_compress_glimpse();
   test_compress_sdss();
@@ -892,8 +919,12 @@ pub fn main() {
 
   test_expand();
   test_expand_v2();
-  test_expand_ranges();*/
+  test_expand_ranges();
 
-  // compute_dmin();
+  if true {
+    return;
+  }
+
+  compute_dmin();
   compute_dmin_refined();
 }
