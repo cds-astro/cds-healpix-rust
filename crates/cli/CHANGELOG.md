@@ -1,5 +1,14 @@
 # `hpx-cli` Change Log
 
+## 0.1.4
+
+Released 2026-12-18
+
+### Changed
+
+* Bump cdshealpix version to 0.10.3
+
+
 ## 0.1.3
 
 Released 2026-11-17

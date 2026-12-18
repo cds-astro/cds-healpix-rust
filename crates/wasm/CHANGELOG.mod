@@ -1,5 +1,14 @@
 # `cdshealpix-wasm` Change Log
 
+## 0.10.3
+
+Released 2026-11-18
+
+### Changed
+
+* Bump cdshealpix version to 0.10.3
+
+
 ## 0.10.2
 
 Released 2026-11-17

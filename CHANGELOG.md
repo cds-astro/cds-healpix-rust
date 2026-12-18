@@ -1,5 +1,27 @@
 # `cdshealpix` Change Log
 
+
+## 0.10.3
+
+### Fixed
+
+* Possible security issue reading FITS files:
+    + contaning non-UTF8 characters in the header, see issue #38
+    + out-of-bound bug reading MOMs (Multi-Order Map), see issue #37
+* Possible data-race in multi-threaded environements if accessing
+  a layer `ConstantsC2V` during its initialization, see PR #36
+* Too low cell-center-to-furthest-vertex-distance estimation:
+  the extra-distance to the cell center was missing, see issue #39,
+  PR #40 and #42
+* Fix `LargeZOC` for Big Endian architectures, see PR #44
+* Fix great-circle arc intersections for polygons with
+  edges higher than 90 deg, see PR #45
+* Fix order of cells in BMOC when cone smaller than a cell, see PR #34
+* Fix numerical approximation in ring index computation for ORDER > 25,
+  see PR #35
+* Fix extra `-1` in 64-bit CumulativeIndex, see PR #43
+
+
 ## 0.10.2
 
 Released 2026-11-17

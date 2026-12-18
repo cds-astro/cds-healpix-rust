@@ -1,6 +1,6 @@
 [package]
 name = "cdshealpix-wasm"
-version = "0.10.2"
+version = "0.10.3"
 authors = ["F.-X. Pineau <francois-xavier.pineau@astro.unistra.fr>"]
 description = """
 WASM version of the CDS HEALPix library.
